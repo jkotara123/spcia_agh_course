@@ -22,23 +22,11 @@ private:
     output_manager<2> output;
 
 public:
-    // Patrz cannon(). cannon_amp = 0 wyłącza działko, cannon_t = 0 strzela od razu.
-    // cannon_n działek co cannon_dx, symetrycznie wokół cannon_x (np. cannon_n=3: 0.2, 0.5, 0.8).
-    // double cannon_t0 = 0.16;
-    double cannon_t0 = 0.07;
-
-    
-    double cannon_amp = 80;
-    double cannon_x = 0.5;
-    int cannon_n = 1;
-    double cannon_dx = 0.3;
-    int cannon_shots = 2;           // liczba strzałów; potem działko milknie
-
-    // Kształt i harmonogram strzału (patrz cannon()).
-    double cannon_width = 0.08;     // szerokość kolumny powietrza
-    double cannon_reach = 1.0;      // zasięg w pionie
-    double cannon_duration = 0.03;  // czas trwania impulsu (3000 kroków)
-    double cannon_period = 0.06;    // odstęp między początkami strzałów (6000 kroków)
+    double cannon_amp = 60.0;       // siła działka
+    double cannon_t0 = 0.18;        // start w 60% czasu (krok 18000)
+    double cannon_period = 0.02;    // przy 1 strzale musi być >= cannon_duration
+    double cannon_duration = 0.02;  // czas trwania strzału (2000 kroków, do t = 0.20)
+    int cannon_shots = 1;           // dokładnie jeden strzał
 
     explicit heat_2d(const config_2d& config)
     : Base{config}
@@ -48,19 +36,12 @@ public:
 
     double init_state(double x, double y) {
         return 0;
-        // double dx = x - 0.5;
-        // double dy = y - 0.5;
-        // double r2 = std::min(8 * (dx * dx + dy * dy), 1.0);
-        // return (r2 - 1) * (r2 - 1) * (r2 + 1) * (r2 + 1);
-    };
+    }
 
 private:
-
-    // Dół (y = 0): u = 0, bo unoszenie wnosi tędy powietrze do obszaru, a od ziemi napływa
-    // czyste powietrze. Bez tego warunku wartość przy ziemi stoi w miejscu i bez końca zasila chmurę.
-    // Góra (y = 1) i boki: naturalny warunek grad u . n = 0 jak na slajdach, nic nie znika.
     void prepare_matrices() {
         y.fix_left();
+        y.fix_right();
         Base::prepare_matrices();
     }
 
@@ -80,13 +61,12 @@ private:
         swap(u, u_prev);
         const double d = 0.7;
         const double c = 10000;
-        s = std::max(((cos(iter * 3.14159265358979 / c) - d) * 1 / (1-d)), 0.);
-        if (iter % 100 == 0)
-            std::cout << iter << "/" << iterations << " (s=" << s << ")" << std::endl;
+        s = std::max(((cos(iter * 3.14159265358979 / c) - d) * 1 / (1 - d)), 0.);
+        std::cout << "\r" << iter << "/" << iterations << " (s=" << s << ")                          \r";
     }
 
-    void step(int iter, double t) override {
-        compute_rhs(iter, t);
+    void step(int /*iter*/, double t) override {
+        compute_rhs(t);
         solve(u);
     }
 
@@ -96,44 +76,39 @@ private:
         }
     }
 
-    // Źródło przy ziemi; y to wysokość punktu kwadratury (działa dla każdej siatki).
     double f(double y) {
         if (y <= 0.125) return (150 - 1200 * y) * s;
         return 0;
     }
 
-    // Gradient temperatury: unoszenie pod inwersją (y < 0.8), brak nad nią.
     double dTy(double y) {
-      if (y >= 0.8) return 0;
-      return -5.2;
+        if (y >= 0.6) return 0;
+        return -3.2;
     }
 
-    // Działko. Wynik jest dodawany do dTy.
-    // dTy = -5.2 pod pokrywą inwersji (y < 0.8) i 0 nad nią, więc chmura
-    // dochodzi do y = 0.8 i staje. Ujemny impuls w wąskiej kolumnie nad działkiem
-    // przyspiesza unoszenie i przedłuża je ponad pokrywę.
-    // cannon_shots impulsów sin trwających cannon_duration, co cannon_period, od cannon_t0.
+    // Działko na środku (x = 0.5)
     double cannon(double x, double y, double t) const {
-        if (t < cannon_t0 || cannon_amp == 0.0)
+        if (cannon_amp == 0.0 || t < cannon_t0)
             return 0.0;
         if (t - cannon_t0 >= cannon_shots * cannon_period)
             return 0.0;
+
         double phase = std::fmod(t - cannon_t0, cannon_period);
         if (phase >= cannon_duration)
             return 0.0;
+
         const double pi = 3.14159265358979;
+        const double width = 0.08;
+
         double pulse = std::sin(pi * phase / cannon_duration);
-        double column = 0.0;
-        for (int k = 0; k < cannon_n; ++k) {
-            double xc = cannon_x + (k - (cannon_n - 1) / 2.0) * cannon_dx;
-            column += std::exp(-std::pow((x - xc) / cannon_width, 2));
-        }
-        double reach = std::exp(-y / cannon_reach);
-        return -cannon_amp * column * reach * pulse;
+        double profile_x = std::exp(-std::pow((x - 0.5) / width, 2));
+        double decay_y = std::exp(-y);
+
+        return -cannon_amp * profile_x * decay_y * pulse;
     }
 
-    const double k_x = 1.0, k_y = 0.1;
-    void compute_rhs(int /*iter*/, double t) {
+    const double k_x = 0.4, k_y = 0.1;
+    void compute_rhs(double t) {
         auto& rhs = u;
 
         zero(rhs);
@@ -149,7 +124,8 @@ private:
                     value_type u = eval_fun(u_prev, e, q);
 
                     double gradient_prod = k_x * u.dx * v.dx + k_y * u.dy * v.dy;
-                    double val = u.val * v.val - steps.dt * gradient_prod
+                    double val = u.val * v.val
+                        - steps.dt * gradient_prod
                         + steps.dt * (dTy(y) + cannon(x, y, t)) * u.dy * v.val
                         + steps.dt * f(y) * v.val;
                     rhs(a[0], a[1]) += val * w * J;
@@ -157,7 +133,6 @@ private:
             }
         }
     }
-
 };
 
 }  // namespace ads::problems
