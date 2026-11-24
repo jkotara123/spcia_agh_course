@@ -1,0 +1,5 @@
+just run 0
+just run 60 0.005 0.03 0.03 1
+just run 60 0.09 0.03 0.03 1
+just run 60 0.20 0.03 0.03 1
+just run 25 0.10 0.05 0.02 3 

@@ -22,7 +22,7 @@ private:
     output_manager<2> output;
 
 public:
-    double cannon_amp = 60.0;       // siła działka
+    double cannon_amp = 0.0;       // siła działka
     double cannon_t0 = 0.18;        // start w 60% czasu (krok 18000)
     double cannon_period = 0.02;    // przy 1 strzale musi być >= cannon_duration
     double cannon_duration = 0.02;  // czas trwania strzału (2000 kroków, do t = 0.20)
@@ -61,10 +61,13 @@ private:
         swap(u, u_prev);
         const double d = 0.7;
         const double c = 10000;
-        s = std::max(((cos(iter * 3.14159265358979 / c) - d) * 1 / (1 - d)), 0.);
+        if (iter < c) {
+            s = std::max(((cos(iter * 3.14159265358979 / c) - d) * 1 / (1 - d)), 0.);
+        } else {
+            s = 0.0;
+        }
         std::cout << "\r" << iter << "/" << iterations << " (s=" << s << ")                          \r";
     }
-
     void step(int /*iter*/, double t) override {
         compute_rhs(t);
         solve(u);
@@ -107,7 +110,7 @@ private:
         return -cannon_amp * profile_x * decay_y * pulse;
     }
 
-    const double k_x = 0.4, k_y = 0.1;
+    const double k_x = 0.2, k_y = 0.05;
     void compute_rhs(double t) {
         auto& rhs = u;
 

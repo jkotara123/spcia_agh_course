@@ -1,25 +1,22 @@
 # Pollution. Odpalaj z tego katalogu na hoście: just <zadanie>
 #
 # Każde just run to nowy przebieg run_<data>_<godzina>:
-#   w kontenerze  /tmp/pollution/run_.../   pliki .data i params.csv (/tmp/pollution/latest = ostatni)
-#   na hoście     przebiegi/run_.../        params.csv, log.txt, potem animacja (just gif)
-#   na hoście     przebiegi/przebiegi.csv   jeden wiersz na przebieg: parametry i czas
+#   w kontenerze  /tmp/pollution/run_.../   pliki .data (/tmp/pollution/latest = ostatni)
+#   na hoście     przebiegi/run_.../        log.txt, potem animacja (just gif)
+#   na hoście     przebiegi/przebiegi.csv   jeden wiersz na przebieg: argumenty i czas
 
 container := env_var_or_default("IGA_CONTAINER", "iga-ads-dev")
 results := "/tmp/pollution"
 build_dir := env_var_or_default("IGA_BUILD", "/build")
 example := "pollution_spcia"
 example_dir := "/code/examples/" + example
-# siatka N x N elementów, stopień splajnów p (np. just n=40 run)
-n := "40"
-p := "2"
 python := env_var_or_default("PYTHON", "python3")
 runs := justfile_directory() / "przebiegi"
 
 default:
     @just --list
 
-# Załóż kontener z obrazu iga-ads:latest i skonfiguruj CMake (raz, potem just rebuild). Jeśli kontener już jest (np. z wildfire_project), tylko go uruchamia.
+# Załóż kontener z obrazu iga-ads:latest i skonfiguruj CMake (raz, potem just rebuild).
 kontener:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -46,9 +43,11 @@ rebuild:
         printf "\nadd_example({{example}} GALOIS\n  SRC\n  {{example}}/pollution.cpp)\n" >> /code/examples/CMakeLists.txt'
     docker exec {{container}} cmake --build {{build_dir}} --target ads-example-{{example}} -j
 
-#   just run cannon_t=0          strzał od początku
-#   just run cannon_amp=0        sama inwersja, bez działka
-# Nowy przebieg run_<data>_<godzina>. Parametry: cannon_t, cannon_amp, cannon_x, cannon_n, cannon_dx
+# Nowy przebieg run_<data>_<godzina>.
+# Argumenty pozycyjne: [siła] [czas_startu] [odstęp] [czas_strzału] [liczba_strzałów]
+#   just run                        wartości domyślne z pollution.hpp
+#   just run 0                      sama inwersja, bez działka
+#   just run 60 0.18 0.02 0.02 1    jeden strzał w 60% czasu (t=0.18)
 run *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -60,24 +59,17 @@ run *args:
     mkdir -p "{{runs}}/$name"
     start=$SECONDS
     docker exec --workdir "$dir" {{container}} bash -lc \
-        'set -o pipefail; {{build_dir}}/examples/{{example}} {{n}} {{p}} "$(nproc)" {{args}} 2>&1 | { grep -v "Numa" || true; }' \
+        'set -o pipefail; {{build_dir}}/examples/{{example}} {{args}} 2>&1 | { grep -v "Numa" || true; }' \
         | tee "{{runs}}/$name/log.txt" | { grep -v "^Step" || true; }
     secs=$((SECONDS - start))
     docker exec {{container}} ln -sfn "$name" "{{results}}/latest"
-    docker cp -q "{{container}}:$dir/params.csv" "{{runs}}/$name/params.csv"
-    header=$(head -1 "{{runs}}/$name/params.csv")
-    values=$(tail -1 "{{runs}}/$name/params.csv")
     index="{{runs}}/przebiegi.csv"
     if [ ! -f "$index" ]; then
-        echo "run,czas_s,argumenty,$header" > "$index"
-    elif ! head -1 "$index" | grep -q "^run,czas_s,argumenty,$header"; then
-        echo "uwaga: inne kolumny parametrów niż w $index (zmienił się pollution_params?)" >&2
+        echo "run,czas_s,argumenty" > "$index"
     fi
     args="{{args}}"
-    echo "$name,$secs,${args:--},$values" >> "$index"
-    echo "gotowe w ${secs} s: $dir (kontener), {{runs}}/$name (params.csv, log.txt)"
-    tail -1 "{{runs}}/$name/log.txt"
-    paste -d= <(tr , '\n' <<< "$header") <(tr , '\n' <<< "$values") | paste -sd' ' -
+    echo "$name,$secs,${args:--}" >> "$index"
+    echo "gotowe w ${secs} s: $dir (kontener), {{runs}}/$name (log.txt)"
 
 # Animacja pollution.gif i klatki PNG do przebiegi/<run>/ (domyślnie ostatni przebieg)
 gif run="latest" *opts:
