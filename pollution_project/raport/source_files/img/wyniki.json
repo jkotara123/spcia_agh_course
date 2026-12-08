@@ -1,0 +1,90 @@
+{
+  "vmax": 0.7976275303,
+  "emisja_kroki": [
+    0,
+    2531
+  ],
+  "emisja_t": [
+    0.0,
+    0.025310000000000003
+  ],
+  "calka_zrodla": 0.1565794029477388,
+  "v_srodek": 3.0524667041706337,
+  "v_szczyt": 3.26883116883117,
+  "t_czolo": 0.14500000000000002,
+  "krok_czolo": 14500,
+  "t_uformowana": 0.18500000000000003,
+  "krok_uformowana": 18500,
+  "miary": [
+    {
+      "wariant": "bez działka",
+      "run": "run_20261124_231508",
+      "pod_koniec": 0.0018362724464999977,
+      "pod_srednia": 0.07220543825912622,
+      "pod_po_strzale": 0.006783761659490382,
+      "ziemia_srednia": 0.0795818871367635,
+      "ziemia_max": 0.7411148636476186,
+      "ziemia_t003": 0.46629622797619075,
+      "calkowita_max": 0.1255094757287499,
+      "calkowita_koniec": 0.016789975872250004,
+      "nad_koniec": 0.014953703425750005,
+      "nad_max": 0.020347543378750003
+    },
+    {
+      "wariant": "start w czasie emisji",
+      "run": "run_20261124_232538",
+      "pod_koniec": 0.0013297530866243777,
+      "pod_srednia": 0.059825465414641205,
+      "pod_po_strzale": 0.004852347811343953,
+      "ziemia_srednia": 0.06133440239891603,
+      "ziemia_max": 0.5943202420076995,
+      "ziemia_t003": 0.31832923009395886,
+      "calkowita_max": 0.1212014089738184,
+      "calkowita_koniec": 0.01613294477304229,
+      "nad_koniec": 0.014803191686417912,
+      "nad_max": 0.020193678835502497
+    },
+    {
+      "wariant": "start w trakcie wznoszenia",
+      "run": "run_20261124_232925",
+      "pod_koniec": 0.0013014904998134322,
+      "pod_srednia": 0.06382102323007209,
+      "pod_po_strzale": 0.004694736329590075,
+      "ziemia_srednia": 0.0794647877982083,
+      "ziemia_max": 0.7411148636476186,
+      "ziemia_t003": 0.46629622797619075,
+      "calkowita_max": 0.1255094757287499,
+      "calkowita_koniec": 0.020540425226113185,
+      "nad_koniec": 0.019238934726299752,
+      "nad_max": 0.02598002076085448
+    },
+    {
+      "wariant": "start po uformowaniu",
+      "run": "run_20261124_233106",
+      "pod_koniec": 0.0012961755093084573,
+      "pod_srednia": 0.07131977970399586,
+      "pod_po_strzale": 0.004746173661329839,
+      "ziemia_srednia": 0.07958180017261873,
+      "ziemia_max": 0.7411148636476186,
+      "ziemia_t003": 0.46629622797619075,
+      "calkowita_max": 0.1255094757287499,
+      "calkowita_koniec": 0.01844080136998756,
+      "nad_koniec": 0.017144625860679105,
+      "nad_max": 0.02484491827556717
+    },
+    {
+      "wariant": "seria 3 strzałów",
+      "run": "run_20261124_234010",
+      "pod_koniec": 0.0011639719783482583,
+      "pod_srednia": 0.06682974241983405,
+      "pod_po_strzale": 0.004168677141113804,
+      "ziemia_srednia": 0.0795287492149131,
+      "ziemia_max": 0.7411148636476186,
+      "ziemia_t003": 0.46629622797619075,
+      "calkowita_max": 0.1255094757287499,
+      "calkowita_koniec": 0.02028254466058831,
+      "nad_koniec": 0.01911857268224005,
+      "nad_max": 0.025332902768327125
+    }
+  ]
+}

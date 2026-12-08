@@ -28,8 +28,8 @@
 }
 \newcommand{\kod}[3]{\lstinputlisting[firstline=#2,lastline=#3,firstnumber=#2]{kod/#1}}
 
-\title{Usuwanie zanieczyszczeń falą uderzeniową -- symulacja w IGA-ADS}
-\author{Rafał Szepieniec}
+\title{Usuwanie zanieczyszczeń falą uderzeniową}
+\author{Jakub Kotara, Rafał Szepieniec}
 \date{\today}
 
 \begin{document}
@@ -37,416 +37,460 @@
 
 \section{Model}
 
-Pole $u(x,y,t)$ to stężenie pary wodnej z cząstkami zanieczyszczeń na kwadracie
-$[0,1]^2$ ($x$ poziomo, $y$ wysokość). Kod wyjściowy z zajęć (\texttt{heat\_2d.hpp},
-\texttt{heat\_2d.cpp}) rozwiązuje jawną metodą Eulera równanie
+Pole \(u(x,y,t)\) to stężenie zanieczyszczeń na kwadracie \([0,1]^2\).
+Oś \(y\) jest wysokością. Program liczy równanie
+\begin{equation}
+\frac{\partial u}{\partial t}
+= \Big(\frac{\partial T}{\partial y} + \mathrm{cannon}(x,y,t)\Big)\frac{\partial u}{\partial y}
++ K_x \frac{\partial^2 u}{\partial x^2}
++ K_y \frac{\partial^2 u}{\partial y^2}
++ f(y,t).
+\label{eq:model}
+\end{equation}
+Pierwszy człon po prawej stronie unosi chmurę w górę.
+Robi to tym szybciej, im bardziej ujemna jest suma w nawiasie.
+Drugi i trzeci człon rozmywają chmurę, \(f\) jest dymem puszczanym przy ziemi.
+
+W tej wersji
 \[
-\frac{\partial u}{\partial t} = \Big(\frac{\partial T}{\partial y} + \mathrm{cannon}(x,y,t)\Big)\frac{\partial u}{\partial y}
-+ K_x \frac{\partial^2 u}{\partial x^2} + K_y \frac{\partial^2 u}{\partial y^2} + f(y,t),
+\frac{\partial T}{\partial y} =
+\begin{cases}
+-3{,}2 & y < 0{,}6,\\
+0 & y \ge 0{,}6,
+\end{cases}
+\qquad
+K_x = 0{,}2,\quad K_y = 0{,}05.
 \]
-gdzie:
-\begin{itemize}
-\item $K_x = 1$, $K_y = 0{,}1$ to dyfuzja;
-\item $\partial T/\partial y = -5{,}2$ dla $y < 0{,}8$ i $0$ powyżej to gradient temperatury
-  (inwersja na $y = 0{,}8$);
-\item $f = (150 - 1200y)\,s(t)$ dla $y \le 0{,}125$ to emisja przy ziemi;
-\item $\mathrm{cannon}$ to nasz dodatek.
-\end{itemize}
+Bez działka chmura idzie w górę z prędkością \(3{,}2\), ale tylko pod
+\(y = 0{,}6\). Nad tą linią temperatura już jej nie unosi.
 
-Człon $c\,\partial u/\partial y$ z $c = \partial T/\partial y + \mathrm{cannon}$ to adwekcja
-z prędkością $-c$ w kierunku $y$: dla $c < 0$ zanieczyszczenie wędruje w górę.
-Dlatego $\partial T/\partial y = -5{,}2$ unosi chmurę z prędkością $5{,}2$, a powyżej inwersji
-($c = 0$) unoszenie ustaje. Działko ma wartości \emph{ujemne}, więc dodaje prędkość w górę.
-
-Dyskretyzacja (bez zmian względem kodu wyjściowego): $40\times40$ elementów, splajny stopnia 2,
-$\Delta t = 10^{-5}$, 30\,000 kroków, czyli $t \in [0;\,0{,}3]$.
-Jeden przebieg liczy się ok.\ 1,5\,min.
+Siatka i czas są takie jak na zajęciach: \(40\times 40\) elementów,
+splajny stopnia \(2\), krok \(10^{-5}\), \(30\,000\) kroków.
+Symulacja kończy się tuż przed \(t = 0{,}3\). Obraz zapisywany jest co \(100\) kroków.
 
 \section{Kod}
 
 \subsection{Pliki i kompilacja}
 
-Zmodyfikowane pliki \texttt{pollution.hpp} i \texttt{pollution.cpp} (pełny kod w dodatku~\ref{sec:kod})
-leżą w \texttt{examples/pollution\_spcia/}. Do \texttt{examples/CMakeLists.txt} dodaliśmy wiersz:
+Zmienione pliki to \texttt{pollution.hpp} i \texttt{pollution.cpp}.
+Klasa nadal nazywa się \texttt{heat\_2d}. W \texttt{examples/CMakeLists.txt}
+dopisany jest wiersz
 \begin{lstlisting}[language=,numbers=none]
 add_example(pollution_spcia GALOIS
   SRC
   pollution_spcia/pollution.cpp)
 \end{lstlisting}
-Program uruchamiamy poleceniem
-\texttt{pollution\_spcia 40 2 8 [nazwa=wartość ...]}, np.\ \texttt{cannon\_t=0.16} lub
-\texttt{cannon\_amp=0} (bez działka).
+Po tym wpisie program się buduje. Z linii poleceń bierze do pięciu liczb:
+siłę, chwilę pierwszego strzału, odstęp między strzałami, długość jednego
+strzału i ich liczbę. Pusta pozycja zostaje przy wartości z nagłówka.
+Siła \(0\) wyłącza działko.
 
-\subsection{Czas \texttt{t} w \texttt{compute\_rhs}}
+\subsection{Czas \texttt{t} i numer kroku}
 
-Pętla czasu IGA-ADS (\texttt{simulation\_base.cpp}) w kroku numer $i$ liczy
-$t = i\,\Delta t$ i wywołuje \texttt{before\_step(i, t)}, \texttt{step(i, t)}, \texttt{after\_step(i, t)}.
-W kodzie wyjściowym \texttt{step} ignorował \texttt{t}, a \texttt{compute\_rhs()} nie miało argumentów.
-Teraz \texttt{step} przekazuje \texttt{t} do \texttt{compute\_rhs}:
-\kod{pollution.hpp}{88}{91}
-Krok $i$ liczy więc $u^{i+1}$ z $u^{i}$, a działko jest brane w chwili $t = i \cdot 10^{-5}$
-(jawny Euler bierze wszystkie człony z początku kroku). Krok $i$ odpowiada czasowi
-$t = i\cdot 10^{-5}$, np.\ $t = 0{,}16$ to krok 16\,000.
-Plik \texttt{out\_$i$.data} jest zapisywany po kroku $i$.
+Pętla w bibliotece, dla kroku \(i = 0,\ldots,29999\), liczy
+\(t = i \cdot 10^{-5}\) i dopiero wtedy woła krok obliczeń.
+Działko widzi więc czas z początku kroku, nie z jego końca.
+Plik \texttt{out\_\(i\).data} powstaje po tym kroku.
+Na przykład \(t = 0{,}20\) to krok \(20\,000\).
 
-\subsection{Funkcja \texttt{cannon} i jej wywołanie}
+W kodzie z zajęć czas był ignorowany. Teraz \texttt{step} podaje go dalej:
+\kod{pollution.hpp}{71}{74}
 
-\texttt{cannon(x, y, t)} jest liczona w każdym punkcie kwadratury:
-$(x, y)$ = \texttt{point(e, q)}, czyli tak jak we wskazówce.
-Wynik jest dodawany do \texttt{dTy(y)} w członie adwekcji:
-\kod{pollution.hpp}{135}{159}
+\subsection{Działko w punktach kwadratury}
 
-Działko i jego parametry:
-\kod{pollution.hpp}{111}{133}
-\kod{pollution.hpp}{24}{41}
+\texttt{cannon(x, y, t)} jest liczone w każdym punkcie kwadratury.
+Współrzędne pochodzą z \texttt{point(e, q)}, tak jak w treści zadania,
+a wynik jest dodawany do \(\partial T/\partial y\):
+\kod{pollution.hpp}{114}{137}
+Z tego samego punktu brana jest wysokość do źródła i do temperatury.
+W kodzie z zajęć wysokość była numerem elementu podzielonym przez \(40\),
+więc działała tylko na jednej siatce.
 
-\subsection{Pozostałe zmiany względem kodu wyjściowego}
+\subsection{Pozostałe zmiany względem kodu z zajęć}
 
 \begin{itemize}
-\item \textbf{Nazwy plików} \texttt{heat\_2d.*} $\to$ \texttt{pollution.*}, zgodnie z treścią
-  zadania. Klasa nadal nazywa się \texttt{heat\_2d}.
-\item \textbf{\texttt{compute\_rhs(iter, t)}}: \texttt{step} przekazuje czas \texttt{t},
-  bo działko od niego zależy.
-\item \textbf{\texttt{auto p = point(e, q)}} w \texttt{compute\_rhs}: współrzędne punktu kwadratury
-  potrzebne do \texttt{cannon}.
-\item \textbf{Wysokość w \texttt{f} i \texttt{dTy}} brana z punktu kwadratury zamiast
-  \texttt{e2h(e[1])}. \texttt{e2h} dawało wysokość dolnej krawędzi elementu i działało tylko
-  dla siatki z 40 elementami. Wysokość punktu jest dokładniejsza i nie zależy od siatki.
-\item \textbf{Usunięte \texttt{y.fix\_right()}}, więc na górze jest $\nabla u\cdot n = 0$.
-  Przy $u = 0$ na górze zanieczyszczenie, które doszło do $y = 1$, znikało z obszaru.
-  Dół zostaje $u = 0$: unoszenie wnosi tędy powietrze, a od ziemi napływa czyste powietrze.
-\item \textbf{Wydruk postępu} co 100 kroków w osobnych wierszach zamiast \texttt{\textbackslash r}
-  w każdym kroku, żeby \texttt{log.txt} był czytelny.
-\item \textbf{\texttt{main}}: siatka i parametry działka z linii poleceń oraz zapis
-  \texttt{params.csv}. Kolejne przebiegi nie wymagają kompilacji, a każdy wynik jest opisany
-  swoimi parametrami.
-\item \textbf{Bez zmian}, aby porównanie z kodem wyjściowym było bezpośrednie: siatka
-  $40\times40$, $p = 2$, $\Delta t = 10^{-5}$, 30\,000 kroków, zapis co 100 kroków na siatce
-  $200\times200$, źródło, inwersja i dyfuzja.
+\item \textbf{Argumenty programu.} Pięć liczb z terminala ustawia siłę
+  i harmonogram, więc kolejne przebiegi nie wymagają kompilacji.
+  \kod{pollution.cpp}{15}{20}
+\item \textbf{Jedna emisja.} W kodzie z zajęć ta sama funkcja cosinusa
+  włączała dym drugi raz, około kroku \(20\,000\). Tu po kroku \(10\,000\)
+  emisja jest zgaszona:
+  \kod{pollution.hpp}{62}{68}
+  Zostaje jedna chmura. Drugi dym wpadłby w późny strzał i nie dałoby się
+  powiedzieć, co zrobiło działko, a co świeża emisja.
+\item \textbf{Niższa pokrywa i wolniejsze wznoszenie:} \(y = 0{,}6\) i \(3{,}2\)
+  zamiast \(y = 0{,}8\) i \(5{,}2\).
+  \kod{pollution.hpp}{87}{90}
+  Chmura dochodzi pod pokrywę mniej więcej w połowie symulacji.
+  Zostaje czas, żeby strzelić i zobaczyć skutek. Przy starych liczbach
+  dochodziła wcześniej i krócej pod nią stała.
+\item \textbf{Słabsze rozmycie:} \(K_x = 0{,}2\) i \(K_y = 0{,}05\)
+  zamiast \(1\) i \(0{,}1\). Przy starej wartości chmura rozlałaby się
+  na prawie cały kwadrat, zanim doszłaby pod pokrywę. Po zmniejszeniu
+  zostaje warstwą i widać kolumnę nad działkiem.
+\item \textbf{Brzegi bez zmian.} Na dole i na górze \(u = 0\).
+  Od ziemi napływa czyste powietrze. To, co dojdzie do \(y = 1\),
+  wypada z obszaru. Przez boki nic nie wypływa.
+  \kod{pollution.hpp}{42}{46}
+\item \textbf{Bez zmian} zostały siatka, stopień splajnów, krok czasu,
+  liczba kroków, zapis co \(100\) kroków i start od zera.
+  Chmura bierze się tylko ze źródła przy ziemi.
 \end{itemize}
+
+Sam wzór źródła, dla \(y \le 0{,}125\), jest ten sam co na zajęciach.
+Zmieniła się tylko obwiednia, która je włącza i wyłącza.
+\kod{pollution.hpp}{82}{85}
 
 \section{Wzór na działko}
 
-\[
-\mathrm{cannon}(x,y,t) = -A\;
-\underbrace{\exp\!\Big(-\frac{(x - x_c)^2}{w^2}\Big)}_{\text{strumień}}\;
-\underbrace{e^{-y/L}}_{\text{wysokość}}\;
-\underbrace{\sin\!\Big(\pi\,\frac{t - t_k}{\tau}\Big)}_{\text{strzał}}
-\quad\text{dla } t \in [t_k,\ t_k + \tau],\qquad t_k = t_0 + kP,\ k = 0, \dots, n_s - 1,
-\]
-a poza strzałami $0$. W kodzie jest to funkcja \texttt{cannon} (linie 116--133 w \texttt{pollution.hpp}).
+\begin{equation}
+\mathrm{cannon}(x,y,t)
+= -A\,
+\exp\!\Big(-\frac{(x-0{,}5)^2}{0{,}08^2}\Big)\,
+e^{-y}\,
+\sin\!\Big(\pi\frac{t-t_k}{\tau}\Big)
+\label{eq:cannon}
+\end{equation}
+dla \(t\) od \(t_k\) do \(t_k+\tau\), gdzie kolejne strzały zaczynają się
+w \(t_k = t_0 + k P\). Poza strzałem funkcja jest zerem.
+W kodzie jest to \texttt{cannon}, linie 93--111:
+\kod{pollution.hpp}{93}{111}
 
 \begin{center}
 \begin{tabular}{@{}llrl@{}}
 \toprule
-Symbol & Znaczenie & Wartość & W kodzie \\
+Symbol & Znaczenie & W doświadczeniu & W serii \\
 \midrule
-$A$ & siła strzału & 80 & \texttt{cannon\_amp} \\
-$x_c$ & położenie działka & 0,5 & \texttt{cannon\_x} \\
-$w$ & szerokość strumienia & 0,08 & \texttt{cannon\_width} \\
-$L$ & spadek z wysokością & 1,0 & \texttt{cannon\_reach} \\
-$\tau$ & czas strzału & 0,03 (3000 kroków) & \texttt{cannon\_duration} \\
-$P$ & odstęp strzałów & 0,06 (6000 kroków) & \texttt{cannon\_period} \\
-$n_s$ & liczba strzałów & 2 & \texttt{cannon\_shots} \\
-$t_0$ & początek strzelania & 0,005 / 0,07 / 0,16 & \texttt{cannon\_t} \\
+\(A\) & siła & 60 & 25 \\
+\(x_c\) & położenie lufy & 0,5 & 0,5 \\
+\(w\) & szerokość strumienia & 0,08 & 0,08 \\
+& spadek z wysokością & \(e^{-y}\) & \(e^{-y}\) \\
+\(\tau\) & długość strzału & 0,03 (3000 kroków) & 0,02 (2000 kroków) \\
+\(P\) & odstęp początków & 0,03 & 0,05 \\
+\(n_s\) & liczba strzałów & 1 & 3 \\
+\(t_0\) & początek & 0,005 / 0,09 / 0,20 & 0,10 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\paragraph{Czynniki wzoru.}
+\subsection{Czynniki wzoru}
+
 \begin{itemize}
-\item \textbf{Strumień} $\exp(-(x - x_c)^2/w^2)$: działko stoi w jednym miejscu na ziemi
-  i wymusza pionowy strumień powietrza nad sobą. Gauss daje strumień o szerokości ok.\ $2w = 0{,}16$
-  (16\,\% obszaru), który łagodnie zanika na bokach. $w = 0{,}08$ to ok.\ 3 elementy siatki
-  ($h = 0{,}025$), więc strumień jest dobrze rozwiązany numerycznie.
-\item \textbf{Wysokość} $e^{-y/L}$: fala uderzeniowa słabnie, oddalając się od źródła.
-  Przy $L = 1$ (wysokość obszaru) na inwersji zostaje $e^{-0{,}8} = 45\,\%$ siły, a na górze 37\,\%.
-  Działko działa więc także ponad inwersją, gdzie $\partial T/\partial y = 0$, i tylko ono może
-  przenieść tam zanieczyszczenie.
-\item \textbf{Strzał} $\sin(\pi (t - t_k)/\tau)$ na $[t_k, t_k + \tau]$: pojedynczy wybuch narasta
-  i wygasa łagodnie, bez skoku, który dawałby oscylacje. Strzały są powtarzane co $P$ z przerwą
-  $P - \tau$: generator wybucha co ok.\ 10\,s, a w przerwie chmura może się ułożyć.
-  Seria ma $n_s = 2$ strzały, potem działko milknie.
+\item \textbf{Strumień.} Gauss wokół \(x = 0{,}5\) wycina wąską kolumnę
+  nad lufą. Na boki gaśnie łagodnie, więc nie ma skoku, który psułby rachunek.
+  Kolumna ma szerokość kilku elementów siatki, więc jest dobrze widoczna,
+  a daleko od środka działko już nic nie robi. Boki chmury zostają
+  do porównania.
+\item \textbf{Wysokość.} Czynnik \(e^{-y}\) osłabia falę w miarę oddalania
+  się od ziemi, ale nie ucina jej na pokrywie. Na wysokości inwersji
+  zostaje jeszcze około połowy siły, a na górze obszaru około jednej trzeciej.
+  Nad \(y = 0{,}6\) temperatura już nie unosi chmury. Tylko działko może
+  ją tam przepchnąć.
+\item \textbf{Strzał.} Sinus na krótkim odcinku narasta i gaśnie bez skoku.
+  W głównym doświadczeniu jest jeden taki łuk, długości \(0{,}03\).
+  W serii są trzy, co \(0{,}05\), każdy po \(0{,}02\). Między nimi jest
+  przerwa: generator milknie, a chmura może się ułożyć.
 \end{itemize}
 
-\paragraph{Wartości parametrów a wielkości modelu.}
-\begin{itemize}
-\item Bez działka chmura wznosi się z prędkością $5{,}2$, więc od ziemi do inwersji potrzebuje
-  ok.\ $0{,}8 / 5{,}2 = 0{,}154$ (15\,400 kroków). Strzał $\tau = 0{,}03$ jest 5 razy krótszy,
-  czyli jest impulsem, a nie stałym nadmuchem. Dwa strzały z przerwą zajmują $0{,}09$
-  (9000 kroków, 30\,\% symulacji), więc mieszczą się w czasie symulacji dla każdego badanego $t_0$.
-\item Siła $A = 80$ to 15-krotność prędkości wznoszenia $5{,}2$ przy ziemi i ok.\ 36 na inwersji.
-  W jednym strzale strumień przesuwa się na wysokości inwersji o ok.\
-  $36 \cdot \tfrac{2}{\pi} \cdot 0{,}03 \approx 0{,}7$. To wystarcza, aby przepchnąć chmurę przez
-  warstwę $0{,}8$--$1$ w jednym strzale.
-\item Stabilność: przesunięcie na krok $A\,\Delta t / h = 80 \cdot 10^{-5} / 0{,}025 = 0{,}032 \ll 1$,
-  więc jawny schemat z $\Delta t = 10^{-5}$ zostaje stabilny.
-\end{itemize}
+\subsection{Dobór parametrów}
 
-\begin{figure}[htbp]
+Zwykłe wznoszenie ma prędkość \(3{,}2\). Chmura potrzebuje na drogę
+do pokrywy wyraźnie więcej czasu niż trwa jeden strzał. Strzał jest
+uderzeniem, nie stałym nadmuchem, i mieści się w symulacji nawet wtedy,
+gdy zaczyna się dopiero przy \(t = 0{,}20\).
+
+Siła \(60\) jest wielokrotnie większa od zwykłego wznoszenia.
+Na pokrywie, gdzie temperatura już nie pomaga, zostaje jej nadal dość,
+żeby jeden strzał przerzucił warstwę nad linię \(y = 0{,}6\).
+W serii siła jest \(25\), a pojedyncza salwa krótsza, więc jedna salwa
+tylko wgniata warstwę. Trzy razem dają efekt zbliżony do jednego silnego strzału.
+
+Krok czasu zostaje ten sam co na zajęciach. Przy tej sile przesunięcie
+chmury w jednym kroku jest dużo mniejsze niż oczko siatki, więc schemat
+się nie rozpada.
+
+\begin{figure}[ht]
 \centering
-\includegraphics[width=\textwidth]{img/cannon_przestrzen.png}
-\caption{Rozkład przestrzenny $\mathrm{cannon}(x,y)$ w szczycie strzału (lewy rysunek)
-i prędkość unoszenia $-(\partial T/\partial y + \mathrm{cannon})$ nad działkiem (prawy rysunek):
-bez działka $5{,}2$ pod inwersją i $0$ nad nią, w strzale ok.\ $85$ przy ziemi i $29$ na górze.}
+\includegraphics[width=0.55\textwidth]{img/cannon_przestrzen.png}
+\caption{Kształt działka w szczycie strzału, przy sile \(60\).
+Ciemny pas to kolumna nad lufą. Im wyżej, tym słabiej.
+Linia przerywana to inwersja \(y = 0{,}6\): działko jej nie ucina.}
 \end{figure}
 
-\begin{figure}[htbp]
+\begin{figure}[ht]
 \centering
 \includegraphics[width=\textwidth]{img/cannon_czas.png}
-\caption{Zmienność działka w czasie dla trzech wariantów startu (oś dolna: czas modelu,
-oś górna: numer kroku). Na szaro okresy emisji przy ziemi.}
+\caption{Kiedy które działko strzela. Szare pasmo to dym przy ziemi.
+Górna oś to numer kroku.}
 \end{figure}
 
-\section{Weryfikacja działania działka}
+\subsection{Znak funkcji}
 
-Symulacja kontrolna to działko w $x = 0{,}5$ ze startem po uformowaniu chmury: $t_0 = 0{,}16$.
-Strzały trwają w krokach 16\,000--19\,000 ($t = 0{,}16$--$0{,}19$) i 22\,000--25\,000
-($t = 0{,}22$--$0{,}25$). Strzelanie kończy się w kroku 25\,000 ($t = 0{,}25$).
-Porównujemy ją z symulacją bez działka (\texttt{cannon\_amp=0}, poza tym ten sam kod).
+Działko wchodzi tylko do nawiasu w~\eqref{eq:model}, obok
+\(\partial T/\partial y\). Unoszenie w górę potrzebuje wartości ujemnej:
+takie jest już \(-3{,}2\) pod pokrywą. Stąd minus przed siłą \(A\).
+Dodatnia wartość spychałaby zanieczyszczenie w dół.
+Nad pokrywą nawias bez działka jest zerem. Tylko ujemne działko
+wynosi tam chmurę.
 
-\begin{figure}[htbp]
+\subsection{Kierunek działania}
+
+Porównanie jest z tym samym programem przy sile \(0\)
+(\texttt{run\_20261124\_231508}). Rysunek~\ref{fig:roznica} pokazuje
+różnicę „strzał po uformowaniu minus bez działka” w kroku \(23\,000\)
+(\(t = 0{,}23\)), czyli tuż po impulsie z kroków \(20\,000\)--\(22\,999\).
+
+Niebieskie miejsce to tam, gdzie po strzale zostało mniej niż bez działka:
+pod lufą, na wysokości pokrywy. Czerwone to nadwyżka nad inwersją,
+w tej samej kolumnie, prawie do górnego brzegu. Poza pasem wokół
+\(x = 0{,}5\) różnicy nie ma. Działko przesuwa zanieczyszczenie w górę
+i tylko nad sobą.
+
+\begin{figure}[ht]
 \centering
-\includegraphics[width=0.55\textwidth]{img/roznica.png}
-\caption{Różnica stężeń (z działkiem minus bez działka) w kroku 25\,000, na końcu strzelania.}
+\includegraphics[width=0.72\textwidth]{img/roznica.png}
+\caption{Różnica stężeń po strzale z \(t = 0{,}20\).
+Linia przerywana: inwersja. Trójkąt: lufa.}
+\label{fig:roznica}
 \end{figure}
-
-Działko przenosi zanieczyszczenia \textbf{w górę, nad sobą}. Spod $y \approx 0{,}3$ w pasie
-$x \approx 0{,}3$--$0{,}7$ ubyło (na niebiesko), a przybyło wyżej, głównie tuż pod
-inwersją ($y \approx 0{,}5$--$0{,}8$) i nieco nad nią (na czerwono). Daleko od działka ($x < 0{,}2$, $x > 0{,}8$) różnica jest bliska zeru.
 
 \section{Animacje}
 
-Animacje są w osobnych plikach w katalogu \texttt{anim/}:
-\begin{itemize}
-\item \texttt{bez\_dzialka.gif}: kod wyjściowy, bez działka,
-\item \texttt{start\_emisja.gif}: start $t_0 = 0{,}005$,
-\item \texttt{start\_wznoszenie.gif}: start $t_0 = 0{,}07$,
-\item \texttt{start\_po\_uformowaniu.gif}: start $t_0 = 0{,}16$.
-\end{itemize}
-Wszystkie klatki wszystkich animacji mają tę samą skalę barw ($u \in [0, 1]$). Każda klatka ma:
-\begin{itemize}
-\item opisane osie i legendę skali,
-\item numer kroku i czas w tytule; w czasie strzału tytuł jest czerwony z napisem ,,STRZAŁ'',
-\item linię inwersji $y = 0{,}8$ i położenie działka (czerwony trójkąt).
-\end{itemize}
+Pliki są w katalogu \texttt{anim/}. Wszystkie klatki mają tę samą skalę
+barw, od zera do \(0{,}80\), dobraną tak, żeby najjaśniejszy dym z początku
+jeszcze mieścił się na pasku. Na klatce są osie, pasek skali, numer kroku,
+czas, linia \(y = 0{,}6\) i trójkąt lufy w środku dolnej krawędzi.
+W trakcie strzału tytuł jest czerwony.
 
-\section{Klatki z wybranych kroków}
-
-Wszystkie klatki pochodzą z symulacji kontrolnej ($t_0 = 0{,}16$) i mają tę samą skalę barw co animacje.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.32\textwidth]{img/k_00700.png}\hfill
-\includegraphics[width=0.32\textwidth]{img/k_02100.png}\hfill
-\includegraphics[width=0.32\textwidth]{img/k_07000.png}
-\caption{\textbf{Krok 700} ($t = 0{,}007$), emisja przy ziemi: $s(t)$ jest bliskie 1, źródło
-$f$ działa w $y \le 0{,}125$. \textbf{Krok 2100} ($t = 0{,}021$), koniec emisji: $s(t)$ maleje
-do 0 w kroku 2531, a warstwa już się unosi. \textbf{Krok 7000} ($t = 0{,}07$), wznoszenie:
-chmura jako pas przesuwa się w górę z prędkością $5{,}2$ (człon $\partial T/\partial y\,\partial u/\partial y$)
-i rozmywa się przez dyfuzję.}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.32\textwidth]{img/k_14700.png}\hfill
-\includegraphics[width=0.32\textwidth]{img/k_17500.png}\hfill
-\includegraphics[width=0.32\textwidth]{img/k_21000.png}
-\caption{\textbf{Krok 14\,700} ($t = 0{,}147$), chmura pod inwersją: nad $y = 0{,}8$ prędkość
-unoszenia jest zerowa, więc chmura zatrzymuje się i zagęszcza pod inwersją.
-\textbf{Krok 17\,500} ($t = 0{,}175$), szczyt pierwszego strzału: nad działkiem prędkość unoszenia
-rośnie do ok.\ 36 na inwersji i resztka chmury przechodzi ponad $y = 0{,}8$.
-\textbf{Krok 21\,000} ($t = 0{,}21$), druga emisja ($s(t) > 0$ od kroku 17\,469) w przerwie
-między strzałami: nowy pas przy ziemi.}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.32\textwidth]{img/k_23800.png}\hfill
-\includegraphics[width=0.32\textwidth]{img/k_29900.png}
-\caption{\textbf{Krok 23\,800} ($t = 0{,}238$), szczyt drugiego strzału: strumień wygina pas
-w górę nad działkiem. \textbf{Krok 29\,900} ($t = 0{,}299$), koniec: nad działkiem jest
-,,komin'', którym zanieczyszczenie przeszło przez inwersję. Pod nim jest czysto, a po bokach
-chmura stoi pod inwersją.}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.24\textwidth]{img/b_14700.png}\hfill
-\includegraphics[width=0.24\textwidth]{img/b_17500.png}\hfill
-\includegraphics[width=0.24\textwidth]{img/b_23800.png}\hfill
-\includegraphics[width=0.24\textwidth]{img/b_29900.png}
-\caption{Te same kroki (14\,700, 17\,500, 23\,800, 29\,900) bez działka: pas wznosi się
-równomiernie w całej szerokości i staje pod inwersją.}
-\end{figure}
-
-\section{Czy ze strzelaniem należy poczekać, aż chmura się uformuje?}
-
-\subsection{Powstawanie chmury (symulacja bez działka)}
+Animacja bez działka to ten sam program z siłą \(0\), nie stary
+\texttt{heat\_2d}. Inaczej porównanie mieszałoby dwie podstawy modelu,
+a nie samo działko.
 
 \begin{itemize}
-\item \textbf{Emisja.} Źródło \texttt{f} (linie 99--103) jest mnożone przez
-  $s = \max\big((\cos(\pi i / 10^4) - 0{,}7)/0{,}3,\ 0\big)$ z \texttt{before\_step} (linia 83).
-  $s > 0$ dla kroków 0--2531 ($t < 0{,}0253$) i ponownie 17\,469--22\,531
-  ($t = 0{,}175$--$0{,}225$). Druga emisja tworzy drugą chmurę.
-\item \textbf{Wznoszenie.} Środek masy chmury rośnie liniowo z prędkością $5{,}17$
-  (dopasowanie dla $t = 0{,}03$--$0{,}10$, rys.~\ref{fig:wzn}). W kodzie jest $5{,}2$.
-\item \textbf{Dojście do inwersji.} Górna krawędź chmury (połowa maksimum) dochodzi do
-  $y = 0{,}8$ w kroku 11\,600 ($t = 0{,}116$).
-\item \textbf{Uformowanie.} Chmurę uznajemy za uformowaną, gdy środek masy zwalnia poniżej
-  połowy prędkości wznoszenia, czyli chmura hamuje pod inwersją: od kroku 14\,800
-  ($t = 0{,}148$). Oderwanie od ziemi następuje tuż po końcu emisji (krok 2531).
+\item \texttt{bez\_dzialka.gif} — siła \(0\),
+\item \texttt{start\_emisja.gif} — siła \(60\), strzał w krokach \(500\)--\(3499\),
+\item \texttt{start\_wznoszenie.gif} — siła \(60\), kroki \(9000\)--\(11999\),
+\item \texttt{start\_po\_uformowaniu.gif} — siła \(60\), kroki \(20000\)--\(22999\),
+\item \texttt{seria.gif} — siła \(25\), trzy strzały:
+  kroki \(10000\)--\(11999\), \(15000\)--\(16999\) i \(20000\)--\(21999\).
 \end{itemize}
 
-\begin{figure}[htbp]
+\section{Klatki}
+
+Klatki mają tę samą skalę, osie i oznaczenia co animacje.
+Wybrane są chwile, w których coś się w modelu zmienia, a nie równy podział czasu.
+
+\begin{figure}[ht]
 \centering
-\includegraphics[width=0.75\textwidth]{img/wznoszenie.png}
-\caption{Wysokość chmury w czasie bez działka.}
-\label{fig:wzn}
+\includegraphics[width=0.32\textwidth]{img/k_emisja.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_koniec_emisji.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_wznoszenie.png}
+\caption{Bez działka.
+\textbf{Krok 700} (\(t = 0{,}007\)): dym przy ziemi jest włączony
+i warstwa leży nisko, tam gdzie działa źródło (\(y \le 0{,}125\)).
+\textbf{Krok 2500} (\(t = 0{,}025\)): emisja właśnie gaśnie
+(ostatni taki krok to \(2531\)). Warstwa zaczyna iść w górę.
+\textbf{Krok 9000} (\(t = 0{,}09\)): chmura oderwała się od ziemi
+i jest mniej więcej w połowie drogi do pokrywy.}
 \end{figure}
 
-\subsection{Eksperyment}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.32\textwidth]{img/k_pod_inwersja.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_strzal_emisja.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_strzal_wznoszenie.png}
+\caption{\textbf{Krok 19000}, bez działka (\(t = 0{,}19\)): środek chmury
+stoi pod linią \(y = 0{,}6\). Wyżej temperatura już jej nie unosi.
+Słaba smuga nad linią to rozmycie.
+\textbf{Krok 2100}, strzał w czasie emisji (\(t = 0{,}021\)): nad lufą
+wyrasta kolumna, a pod nią w warstwie jest dziura. Po bokach dym
+nadal dochodzi, bo źródło nie zależy od \(x\).
+\textbf{Krok 10500}, strzał w trakcie wznoszenia (\(t = 0{,}105\)):
+warstwa jest około \(y = 0{,}4\), a kolumna nad działkiem już przeszła
+przez \(y = 0{,}6\). Poza tą kolumną chmura idzie dalej swoim tempem.}
+\end{figure}
 
-Cztery symulacje różnią się wyłącznie krokiem pierwszego strzału. Wszystkie mają to samo działko
-i ten sam harmonogram: 2 strzały po 3000 kroków co 6000 kroków.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.32\textwidth]{img/k_strzal_po.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_seria.png}\hfill
+\includegraphics[width=0.32\textwidth]{img/k_koniec_bez.png}
+\caption{\textbf{Krok 21000}, strzał po uformowaniu (\(t = 0{,}21\)):
+warstwa już leży na pokrywie, a środek jest przepychany nad linię.
+\textbf{Krok 16000}, seria (\(t = 0{,}16\)): druga, słabsza salwa.
+Widać wgniecenie, nie wysoką kolumnę. Jedna taka salwa nie przebija pokrywy.
+\textbf{Krok 29900}, bez działka: na wspólnej skali obraz jest już ciemny.
+Zanieczyszczenia zostało mało. Tak samo kończą się przebiegi z działkiem,
+więc to nie działko je usuwa.}
+\end{figure}
+
+\section{Chwila rozpoczęcia strzału}
+
+\subsection{Powstawanie chmury}
+
+Opis jest z przebiegu bez działka.
+
+Dym przy ziemi jest włączony tylko na początku: od kroku \(0\) do kroku
+\(2531\), czyli do \(t = 0{,}025\). Później źródło milczy.
+W kodzie odpowiada za to funkcja cosinusa obcięta po kroku \(10\,000\),
+cytowana wyżej.
+
+Potem warstwa idzie w górę. Z obrazów wychodzi prędkość około \(3{,}2\),
+czyli tyle, ile jest wpisane w kodzie przy \(\partial T/\partial y\).
+Górny brzeg chmury dotyka linii \(y = 0{,}6\) w kroku \(14\,500\)
+(\(t = 0{,}145\)). To jeszcze tylko czoło.
+Środek chmury dochodzi pod pokrywę i wyraźnie zwalnia w kroku \(18\,500\)
+(\(t = 0{,}185\)). Od tego kroku chmura jest uznana za uformowaną.
+Później pełznie jeszcze trochę wyżej, ale już przez rozmycie,
+nie przez unoszenie. Do końca symulacji środek nie wychodzi daleko
+ponad \(y = 0{,}6\).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.86\textwidth]{img/wznoszenie.png}
+\caption{Wysokość chmury bez działka. Linia kropkowana ma nachylenie \(3{,}2\)
+z kodu i na czas wznoszenia pokrywa się z chmurą.}
+\label{fig:wznoszenie}
+\end{figure}
+
+\subsection{Doświadczenie}
+
+Cztery przebiegi mają to samo działko i jeden strzał tej samej długości.
+Różni się tylko początek. Seria jest osobno: słabsza i z trzech salw,
+więc nie wchodzi do porównania „ten sam strzał, inna chwila”.
 
 \begin{center}
-\begin{tabular}{@{}llll@{}}
+\begin{tabular}{@{}llcc@{}}
 \toprule
-Wariant & Start & Strzały (kroki) & Stan chmury przy starcie \\
+Przebieg & Rola & Strzał & Kroki \\
 \midrule
-bez działka & -- & -- & odniesienie \\
-w czasie emisji & $t_0 = 0{,}005$ & 500--3500, 6500--9500 & przy ziemi, przed oderwaniem \\
-w trakcie wznoszenia & $t_0 = 0{,}07$ & 7000--10\,000, 13\,000--16\,000 & w połowie drogi do inwersji \\
-po uformowaniu & $t_0 = 0{,}16$ & 16\,000--19\,000, 22\,000--25\,000 & pod inwersją \\
+\texttt{231508} & bez działka & --- & --- \\
+\texttt{232538} & w czasie emisji & \(t\) od 0,005 do 0,035 & \(500\)--\(3499\) \\
+\texttt{232925} & w trakcie wznoszenia & \(t\) od 0,09 do 0,12 & \(9000\)--\(11999\) \\
+\texttt{233106} & po uformowaniu & \(t\) od 0,20 do 0,23 & \(20000\)--\(22999\) \\
+\texttt{234010} & seria, siła 25, trzy salwy & od \(t = 0{,}10\), co 0,05 & od \(10000\) \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\subsection{Cele i miary}
+Pierwszy strzał zaczyna się, gdy dym przy ziemi jeszcze idzie, i kończy
+się tuż po jego zgaśnięciu. Chmura nie zdążyła odejść od ziemi.
+Drugi trafia w warstwę już uniesioną, ale jeszcze daleko pod pokrywą.
+Trzeci zaczyna się \(1500\) kroków po tym, jak środek chmury stanął
+pod inwersją.
 
-\begin{itemize}
-\item \textbf{Cel 1: ochrona ludzi przy ziemi.} Miara: średnie w czasie stężenie w warstwie
-  $y < 0{,}1$, czyli $\frac{1}{0{,}3}\int_0^{0{,}3} \bar u_{y<0{,}1}\,dt$.
-\item \textbf{Cel 2: usunięcie zanieczyszczeń spod inwersji.} Miara: ilość pod inwersją
-  $\int_{y<0{,}8} u$, średnio w czasie oraz na końcu ($t = 0{,}3$).
-\end{itemize}
+\subsection{Miary}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=\textwidth]{img/miary.png}
-\caption{Ilość pod inwersją i średnie stężenie przy ziemi w czasie.}
-\end{figure}
+Są dwa cele.
 
-\begin{table}[htbp]
-\centering
-\begin{tabular}{@{}lcccc@{}}
+\begin{enumerate}
+\item \textbf{Przy ziemi.} Mniej zanieczyszczenia nisko, tam gdzie
+  jest emisja. Miarą jest średnie stężenie dla \(y \le 0{,}1\),
+  uśrednione po całym czasie.
+\item \textbf{Pod pokrywą.} Krótszy pobyt zanieczyszczenia
+  pod linią \(y = 0{,}6\). Miarą jest ilość w tej warstwie,
+  uśredniona po czasie.
+\end{enumerate}
+
+Stan na samym końcu pod inwersją do porównania się nie nadaje.
+W kroku \(29\,900\) zostaje tam śladowa ilość w każdym przebiegu,
+bo warstwa i tak się rozmywa i znika. O tym jest następny podrozdział.
+
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-& \multicolumn{1}{c}{Cel 1} & \multicolumn{3}{c}{Cel 2: ilość pod inwersją} \\
-\cmidrule(lr){2-2}\cmidrule(lr){3-5}
-Wariant & przy ziemi, średnio & w $t = 0{,}17$ & średnio & na końcu \\
+Wariant & ziemia & pod, średnia & pod, koniec & nad, koniec & całość, koniec \\
 \midrule
-bez działka & 0,139 & 0,033 & 0,134 & 0,214 \\
-w czasie emisji & \textbf{0,128} ($-8\,\%$) & 0,014 & \textbf{0,117} ($-13\,\%$) & 0,214 \\
-w trakcie wznoszenia & 0,139 & \textbf{0,013} & 0,124 ($-7\,\%$) & 0,214 \\
-po uformowaniu & 0,132 ($-5\,\%$) & 0,028 & 0,122 ($-9\,\%$) & \textbf{0,149} ($-30\,\%$) \\
+bez działka & 0,080 & 0,072 & 0,0018 & 0,015 & 0,017 \\
+w czasie emisji & \textbf{0,061} & \textbf{0,060} & 0,0013 & 0,015 & 0,016 \\
+w trakcie wznoszenia & 0,079 & 0,064 & 0,0013 & \textbf{0,019} & 0,021 \\
+po uformowaniu & 0,080 & 0,071 & 0,0013 & 0,017 & 0,018 \\
+seria 3 strzałów & 0,080 & 0,067 & 0,0012 & 0,019 & 0,020 \\
 \bottomrule
 \end{tabular}
-\caption{Miary dla wszystkich symulacji. W $t = 0{,}17$ żaden wariant nie zaczął jeszcze
-działać na drugą chmurę, więc ta kolumna dotyczy tylko pierwszej chmury.}
-\end{table}
+\end{center}
 
-\subsection{Odpowiedź}
+„Ziemia” to średnie stężenie nisko. „Pod” to ilość poniżej \(y = 0{,}6\).
+„Nad” to reszta. „Całość” to jedno i drugie razem.
+Najwięcej zanieczyszczenia w całym kwadracie jest około \(0{,}13\),
+niedługo po emisji. Przy strzale w czasie emisji szczyt jest odrobinę niższy.
 
-Odpowiedź jest \textbf{warunkowa}: zależy od celu.
-\begin{itemize}
-\item \textbf{Cel 1 (ludzie przy ziemi): nie czekać.} Najlepiej strzelać w czasie emisji.
-  Tylko wtedy zanieczyszczenie jest przy ziemi, a działko ma przy ziemi największą siłę
-  ($A e^{0} = 80$ wobec $5{,}2$). Chmura szybciej odrywa się od ziemi i szczyt stężenia przy
-  ziemi spada z 0,54 do 0,43. Później przy ziemi nic nie ma (do drugiej emisji), więc strzały
-  nic tam nie zmieniają.
-\item \textbf{Cel 2 dla pierwszej chmury: też nie czekać.} Pod inwersją działko tylko dodaje
-  prędkość do $5{,}2$, które i tak unosi chmurę, więc przyspiesza jej dojście do $y = 0{,}8$.
-  Na inwersji chmura traci masę (punkt~\ref{sec:masa}). W $t = 0{,}17$ pod inwersją zostaje
-  0,013--0,014 przy wczesnym starcie, a 0,028 przy starcie po uformowaniu.
-\item \textbf{Stan końcowy: czekać.} Wartość na końcu zmienia tylko start po uformowaniu
-  ($-30\,\%$), bo jego strzały (do kroku 25\,000) trafiają w drugą chmurę.
-  Wcześniejsze strzały kończą się przed drugą emisją, więc na końcu nie ma po nich śladu.
-\end{itemize}
-
-Wynika to z równania. Działko zmienia tylko prędkość unoszenia $-c$. Pod inwersją $c$ jest już
-ujemne, więc strzał przyspiesza ruch, który i tak by nastąpił. Ponad inwersją $c = 0$ i tylko
-strzał przenosi tam zanieczyszczenie, ale jest tam ono dopiero wtedy, gdy chmura doszła do
-$y = 0{,}8$. Działko pomaga więc tam, gdzie w danej chwili jest zanieczyszczenie: przy ziemi
-w czasie emisji, a pod inwersją po jej uformowaniu.
-
-\section{Czy działko usuwa zanieczyszczenia?}
-\label{sec:masa}
-
-\begin{figure}[htbp]
+\begin{figure}[ht]
 \centering
-\includegraphics[width=0.48\textwidth]{img/masa_calkowita.png}\hfill
-\includegraphics[width=0.48\textwidth]{img/bilans.png}
-\caption{Całkowita ilość zanieczyszczeń $\int_\Omega u$ w czasie (lewy rysunek) i jej bilans
-z członów równania bez działka (prawy rysunek).}
+\includegraphics[width=\textwidth]{img/miary.png}
+\caption{Po lewej: ile zanieczyszczenia jest pod inwersją.
+Krzywa spada w chwili strzału: najwcześniej przy strzale w emisji,
+potem przy strzale w trakcie wznoszenia, najpóźniej po uformowaniu.
+Seria schodzi schodkami. Po prawej: stężenie przy ziemi.
+Od przebiegu bez działka odchodzi tylko strzał w czasie emisji.}
+\label{fig:miary}
 \end{figure}
 
-Całkując równanie po obszarze (z $u = 0$ na dole, $\nabla u\cdot n = 0$ na górze i bokach):
-\[
-\frac{d}{dt}\int_\Omega u
-= \underbrace{\int_\Omega f}_{\text{emisja}}
-\;-\; \underbrace{K_y\!\int_0^1 \frac{\partial u}{\partial y}\Big|_{y=0} dx}_{\text{osiadanie na ziemi}}
-\;-\; \underbrace{\int_\Omega \frac{\partial c}{\partial y}\,u}_{\text{zmiana prędkości}}
-\;+\; \underbrace{\int_0^1 c\,u\,\Big|_{y=1} dx}_{\text{wypływ górą}} .
-\]
+\subsection{Wniosek}
 
-\begin{itemize}
-\item \textbf{Emisja} $\int f = 9{,}375\,s(t)$ (linie 100--103) dodaje razem 0,470.
-\item \textbf{Osiadanie na ziemi.} Warunek $u = 0$ na dole (linia 63) daje dyfuzyjny wypływ
-  do ziemi: 0,119.
-\item \textbf{Ubytek na inwersji.} Na $y = 0{,}8$ prędkość $c$ skacze z $-5{,}2$ do 0, więc
-  $\partial c/\partial y = 5{,}2\,\delta(y - 0{,}8)$, co daje ubytek
-  $5{,}2\int u(x, 0{,}8)\,dx$: razem 0,117.
-\end{itemize}
+Nie należy czekać, aż chmura się uformuje.
 
-Bez działka bilans daje na końcu 0,234, a symulacja 0,230. Każda zmiana całkowitej ilości
-wynika więc z tych trzech członów.
+Przy ziemi czekać nie wolno. Jedyny strzał, który obniża stężenie
+dla \(y \le 0{,}1\), to strzał w czasie emisji: z \(0{,}080\) do \(0{,}061\).
+W kroku \(9000\) chmura jest już koło \(y = 0{,}3\), a przy ziemi
+zrobiło się czysto samo, bo źródło zgasło, a warstwa poszła w górę.
+Późniejsze strzały dają tę samą krzywą przy ziemi co brak działka.
+Równanie nie ściąga zanieczyszczenia z powrotem w dół, a źródło
+od działka nie zależy.
 
-Ubytek na inwersji wynika z postaci równania z zajęć: adwekcja
-$c\,\partial u/\partial y$ nie zachowuje masy tam, gdzie prędkość się zmienia. W postaci
-$\partial(cu)/\partial y$ chmura gromadziłaby się pod inwersją bez strat.
+Pod pokrywą też nie warto czekać. Średnia ilość pod linią jest
+najmniejsza przy strzale w czasie emisji (\(0{,}060\) wobec \(0{,}072\)
+bez działka), potem przy strzale w trakcie wznoszenia (\(0{,}064\)).
+Strzał po uformowaniu daje \(0{,}071\), praktycznie tyle co nic.
+Na obrazku widać, że kolumna na chwilę wychodzi nad \(y = 0{,}6\).
+Na średniej w czasie to prawie nic, bo przez poprzednie dwadzieścia
+tysięcy kroków chmura i tak była pod pokrywą, a po bokach lufy zostaje.
+Im wcześniej zostanie wyniesiona spod linii, tym mniejsza jest średnia.
+Czekanie tę średnią wydłuża.
 
-\paragraph{Z działkiem} (start po uformowaniu) dochodzą dwa człony:
-\begin{itemize}
-\item w kolumnie działka $\partial c/\partial y = (A/L)\,e^{-y/L}\cdots > 0$, czyli ubytek
-  proporcjonalny do $u$ w strumieniu;
-\item na górze $c = \mathrm{cannon} < 0$, czyli wypływ $c\,u$ przez $y = 1$ w czasie strzału.
-\end{itemize}
-Na końcu całkowita ilość spada z 0,230 do 0,173 (o 0,057), a nad inwersją rośnie tylko
-z 0,016 do 0,024 (o 0,008).
+Seria trzech słabszych strzałów zaczyna się w \(t = 0{,}10\),
+więc ziemi już nie rusza. Pod pokrywą wypada między pojedynczym
+strzałem w trakcie wznoszenia a strzałem późnym. Nie wygrywa
+z jednym silnym strzałem w czasie emisji.
 
-Działko więc \textbf{przemieszcza} zanieczyszczenia w górę, nad siebie (rys.\ różnicy), ale
-w tym modelu większość ubytku spod inwersji ($0{,}065$) to nie przeniesienie, tylko ubytek
-z członów $\partial c/\partial y$ i wypływ górą. Fizycznie odpowiada to wyrzuceniu
-zanieczyszczeń ponad obszar modelu, a nie ich zniszczeniu.
+\subsection{Ilość zanieczyszczeń w obszarze}
 
-\begin{thebibliography}{9}
-\bibitem{misan} K. Misan i in., \emph{Fast isogeometric analysis simulations of a process of air
-  pollution removal by artificially generated shock waves}, LNCS 13352 (ICCS 2022) 298--311.
-\bibitem{ads} M. Łoś i in., \emph{IGA-ADS: Isogeometric analysis FEM using ADS solver},
-  Computer Physics Communications 217 (2017) 99--116.
-\end{thebibliography}
+Działko ich nie usuwa. Przenosi je wyżej.
 
-\appendix
-\section{Kod}
-\label{sec:kod}
+Ilość w całym kwadracie na końcu nie spada dzięki działku.
+Bez działka zostaje \(0{,}017\), po strzale w trakcie wznoszenia
+\(0{,}021\), po serii \(0{,}020\), po strzale w uformowaną chmurę
+\(0{,}018\). Strzał w czasie emisji zostawia \(0{,}016\).
+Różnice są małe przy tym, ile było w szczycie.
 
-Kod wyjściowy z zajęć jest dla porównania w \texttt{kod/oryginal/}.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.78\textwidth]{img/masa_calkowita.png}
+\caption{Ile zanieczyszczenia jest w całym kwadracie.
+Po emisji krzywa spada sama, także bez działka.
+Działko tego spadku nie pogłębia.}
+\label{fig:masa}
+\end{figure}
 
-\subsection*{pollution.hpp}
-\lstinputlisting{kod/pollution.hpp}
+Spadek z rysunku~\ref{fig:masa} jest więc w przebiegu bez działka
+i bierze się z modelu, nie z lufy. Są dwa powody.
 
-\subsection*{pollution.cpp}
-\lstinputlisting{kod/pollution.cpp}
+Równanie~\eqref{eq:model} nie pilnuje ilości. Unosi kształt chmury,
+ale gdy prędkość nagle spada do zera na linii \(y = 0{,}6\),
+część stężenia znika. Warstwa, która stanie na pokrywie, jest przez to
+zjadana. Działa to bez działka.
+
+Drugi powód jest w brzegu. Na dole i na górze stężenie jest ustawione
+na zero. To, co dojdzie do \(y = 1\), wypada z obszaru. To samo dotyczy
+dołu, tyle że tam napływa czyste powietrze.
+
+Działko dokłada do unoszenia człon słabnący z wysokością.
+Przez chwilę strzału też trochę „gubi” ilość, ale na krzywych
+nie widać trwałego ubytku. Widać przesunięcie. Strzał w trakcie
+wznoszenia zostawia na końcu najwięcej zanieczyszczenia nad inwersją
+(\(0{,}019\) wobec \(0{,}015\) bez działka), bo część chmury przeszła
+już przez linię i nie stoi w miejscu, w którym model ją zjada.
+Różnica stężeń w kroku \(23\,000\) pokazuje to samo:
+mniej pod pokrywą, więcej nad nią, w kolumnie nad lufą.
 
 \end{document}
